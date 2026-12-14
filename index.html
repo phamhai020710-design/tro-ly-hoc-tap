@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trợ lý học tập</title>
+  <style>
+    :root {
+      --bg: #f6f5f2;
+      --panel: #fff;
+      --ink: #1b1d1f;
+      --sub: #6b6f76;
+      --line: #e4e2dd;
+      --accent: #2f5d50;
+      --warn: #b9532f;
+      --radius: 10px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 32px 16px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
+    }
+
+    .wrap { max-width: 760px; margin: 0 auto; }
+    h1 { font-size: 23px; margin: 0 0 6px; }
+    .lead { color: var(--sub); margin: 0 0 22px; font-size: 14px; }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+
+    .row { display: flex; flex-wrap: wrap; gap: 10px; }
+    input, select, button {
+      font: inherit;
+      font-size: 14px;
+      border-radius: 8px;
+    }
+
+    input, select {
+      padding: 9px 10px;
+      color: var(--ink);
+      background: transparent;
+      border: 1px solid var(--line);
+    }
+
+    input[name="title"] { flex: 1 1 240px; }
+    input[name="subject"] { flex: 1 1 140px; }
+    input[name="minutes"] { width: 120px; }
+    select { flex: 1 1 170px; }
+
+    button {
+      padding: 9px 15px;
+      color: white;
+      background: var(--accent);
+      border: 0;
+      cursor: pointer;
+    }
+
+    button.ghost {
+      color: var(--sub);
+      background: transparent;
+      border: 1px solid var(--line);
+    }
+
+    .note { color: var(--sub); font-size: 12px; margin: 0 0 14px; }
+    .task { display: flex; align-items: flex-start; gap: 11px; padding: 12px 0; border-top: 1px solid var(--line); }
+    .task:first-child { border-top: 0; }
+    .rank { width: 22px; padding-top: 2px; color: var(--sub); font-size: 13px; }
+    .body { flex: 1; min-width: 0; }
+    .title { font-size: 15px; overflow-wrap: anywhere; }
+    .task.done .title { color: var(--sub); text-decoration: line-through; }
+    .meta { margin-top: 5px; color: var(--sub); font-size: 12px; }
+    .badge {
+      display: inline-block;
+      margin: 2px 5px 2px 0;
+      padding: 2px 7px;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+    }
+    .badge.urgent { color: var(--warn); border-color: var(--warn); }
+    .del { padding: 3px 6px; color: var(--sub); background: transparent; }
+    .empty { color: var(--sub); font-size: 14px; padding: 8px 0; }
+    .reminder { border-left: 4px solid var(--accent); }
+    .reminder.urgent { border-left-color: var(--warn); }
+    .reminder h2 { margin: 0 0 7px; font-size: 16px; }
+    .reminder p { margin: 5px 0 0; font-size: 14px; }
+
+    @media (max-width: 520px) {
+      body { padding: 22px 12px; }
+      .panel { padding: 14px; }
+      .row > * { flex: 1 1 100%; }
+      input[name="minutes"] { width: 100%; }
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #15171a;
+        --panel: #1d2024;
+        --ink: #eceeef;
+        --sub: #9a9fa6;
+        --line: #2b2e33;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <h1>Trợ lý học tập thông minh</h1>
+    <p class="lead">
+      Ghi lại bài cần học. Trợ lý sẽ ưu tiên dựa trên hạn chót, độ quan trọng
+      và thời lượng học dự kiến.
+    </p>
+
+    <form id="studyForm" class="panel row">
+      <input name="subject" placeholder="Môn học (vd: Toán)" required>
+      <input name="title" placeholder="Nội dung cần học (vd: Ôn chương 2)" required>
+      <input
+        name="minutes"
+        type="number"
+        min="5"
+        step="5"
+        value="30"
+        required
+        aria-label="Thời lượng học tính bằng phút"
+      >
+      <select name="importance" aria-label="Mức độ quan trọng">
+        <option value="3">Quan trọng: Bình thường</option>
+        <option value="5">Quan trọng: Cao</option>
+        <option value="1">Quan trọng: Thấp</option>
+      </select>
+      <input name="deadline" type="datetime-local" aria-label="Hạn chót">
+      <button type="submit">Thêm bài học</button>
+    </form>
+
+    <p class="note">
+      Thứ tự được tính tự động. Dữ liệu được lưu trên trình duyệt của bạn.
+    </p>
+
+    <section class="panel reminder" id="reminder" aria-live="polite"></section>
+    <section class="panel" id="studyList" aria-live="polite"></section>
+    <button class="ghost" id="clearDone" type="button">Xoá bài đã học xong</button>
+  </main>
+
+  <script>
+    const STORE_KEY = "study-assistant-tasks-v1";
+
+    function loadTasks() {
+      try {
+        const saved = localStorage.getItem(STORE_KEY);
+        return saved ? JSON.parse(saved) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveTasks() {
+      try {
+        localStorage.setItem(STORE_KEY, JSON.stringify(tasks));
+      } catch {
+        alert("Không thể lưu dữ liệu. Hãy kiểm tra cài đặt trình duyệt.");
+      }
+    }
+
+    let tasks = loadTasks();
+
+    function score(task) {
+      let urgency = 1;
+
+      if (task.deadline) {
+        const hoursLeft = (new Date(task.deadline).getTime() - Date.now()) / 3600000;
+        if (hoursLeft <= 0) urgency = 5;
+        else if (hoursLeft <= 4) urgency = 4.5;
+        else if (hoursLeft <= 24) urgency = 3.5;
+        else if (hoursLeft <= 72) urgency = 2.2;
+        else urgency = 1.2;
+      }
+
+      const importance = Number(task.importance) || 3;
+      const minutes = Number(task.minutes) || 30;
+      const shortStudyBonus = minutes <= 20 ? 0.6 : 0;
+
+      return urgency * 2 + importance * 1.3 + shortStudyBonus;
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      })[char]);
+    }
+
+    function formatDeadline(value) {
+      if (!value) return "Chưa đặt hạn";
+      const date = new Date(value);
+      return "Hạn: " + date.toLocaleString("vi-VN", {
+        day: "2-digit",
+        month: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+    }
+
+    function formatImportance(value) {
+      if (Number(value) === 5) return "Quan trọng: Cao";
+      if (Number(value) === 1) return "Quan trọng: Thấp";
+      return "Quan trọng: Bình thường";
+    }
+
+    function getAdvice(task) {
+      if (task.deadline) {
+        const hoursLeft = (new Date(task.deadline).getTime() - Date.now()) / 3600000;
+        if (hoursLeft <= 0) {
+          return "Bài đã quá hạn. Hãy chia nội dung thành phần nhỏ và bắt đầu với 15 phút học tập trung.";
+        }
+        if (hoursLeft <= 4) {
+          return "Hạn sắp đến. Ưu tiên phần quan trọng nhất, học 25 phút rồi nghỉ 5 phút.";
+        }
+        if (hoursLeft <= 24) {
+          return "Bài cần hoàn thành trong hôm nay. Hãy bắt đầu sớm và làm phần khó trước.";
+        }
+      }
+
+      if (!task.deadline) {
+        return "Bạn chưa đặt hạn cho bài này. Hãy chọn thời điểm học cụ thể rồi bắt đầu một phiên 25 phút.";
+      }
+      if (Number(task.minutes) >= 60) {
+        return "Thời lượng khá dài. Chia bài thành các phiên 25 phút, xen kẽ nghỉ ngắn để dễ tập trung.";
+      }
+      if (Number(task.importance) === 5) {
+        return "Đây là bài quan trọng. Hãy ưu tiên nó trong phiên học tiếp theo.";
+      }
+      return "Bắt đầu bằng một phiên học tập trung 25 phút; sau đó nghỉ ngắn và tự kiểm tra lại kiến thức.";
+    }
+
+    function render() {
+      const list = document.getElementById("studyList");
+      const reminder = document.getElementById("reminder");
+      const active = tasks
+        .filter(task => !task.done)
+        .sort((a, b) => score(b) - score(a));
+      const done = tasks.filter(task => task.done);
+      const ordered = [...active, ...done];
+
+      if (active.length === 0) {
+        reminder.classList.remove("urgent");
+        reminder.innerHTML = tasks.length
+          ? "<h2>Tuyệt vời! Bạn đã hoàn thành tất cả bài học.</h2><p>Hãy nghỉ ngơi một chút hoặc thêm bài học mới khi sẵn sàng.</p>"
+          : "<h2>Chưa có bài nào cần nhắc.</h2><p>Thêm bài học để nhận lời nhắc và gợi ý phù hợp.</p>";
+      } else {
+        const nextTask = active[0];
+        const hoursLeft = nextTask.deadline
+          ? (new Date(nextTask.deadline).getTime() - Date.now()) / 3600000
+          : Infinity;
+        reminder.classList.toggle("urgent", hoursLeft <= 4);
+        reminder.innerHTML = `
+          <h2>🔔 Nhắc nhở: Bạn còn ${active.length} bài chưa hoàn thành.</h2>
+          <p>Nên học tiếp: <strong>${escapeHtml(nextTask.subject)} — ${escapeHtml(nextTask.title)}</strong></p>
+          <p><strong>Lời khuyên:</strong> ${escapeHtml(getAdvice(nextTask))}</p>`;
+      }
+
+      if (ordered.length === 0) {
+        list.innerHTML = '<div class="empty">Chưa có bài học nào. Hãy thêm việc cần học ở trên.</div>';
+        return;
+      }
+
+      list.innerHTML = ordered.map(task => {
+        const rank = task.done ? "✓" : active.indexOf(task) + 1;
+        const hoursLeft = task.deadline
+          ? (new Date(task.deadline).getTime() - Date.now()) / 3600000
+          : Infinity;
+        const urgent = !task.done && hoursLeft <= 4;
+
+        return `
+          <div class="task ${task.done ? "done" : ""}" data-id="${escapeHtml(task.id)}">
+            <div class="rank">${rank}</div>
+            <input class="toggle" type="checkbox" ${task.done ? "checked" : ""}
+                   aria-label="Đánh dấu đã học xong">
+            <div class="body">
+              <div class="title">
+                <strong>${escapeHtml(task.subject)}</strong> — ${escapeHtml(task.title)}
+              </div>
+              <div class="meta">
+                <span class="badge">${escapeHtml(task.minutes)} phút</span>
+                <span class="badge">${escapeHtml(formatImportance(task.importance))}</span>
+                <span class="badge ${urgent ? "urgent" : ""}">
+                  ${escapeHtml(formatDeadline(task.deadline))}
+                </span>
+              </div>
+            </div>
+            <button class="del" type="button">Xoá</button>
+          </div>`;
+      }).join("");
+
+      list.querySelectorAll(".toggle").forEach(checkbox => {
+        checkbox.addEventListener("change", event => {
+          const id = event.target.closest(".task").dataset.id;
+          const task = tasks.find(item => item.id === id);
+          if (!task) return;
+          task.done = event.target.checked;
+          saveTasks();
+          render();
+        });
+      });
+
+      list.querySelectorAll(".del").forEach(button => {
+        button.addEventListener("click", event => {
+          const id = event.target.closest(".task").dataset.id;
+          tasks = tasks.filter(item => item.id !== id);
+          saveTasks();
+          render();
+        });
+      });
+    }
+
+    document.getElementById("studyForm").addEventListener("submit", event => {
+      event.preventDefault();
+
+      const formData = new FormData(event.currentTarget);
+      tasks.push({
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+        subject: formData.get("subject").trim(),
+        title: formData.get("title").trim(),
+        minutes: Number(formData.get("minutes")),
+        importance: Number(formData.get("importance")),
+        deadline: formData.get("deadline") || null,
+        done: false
+      });
+
+      saveTasks();
+      event.currentTarget.reset();
+      event.currentTarget.elements.minutes.value = 30;
+      render();
+    });
+
+    document.getElementById("clearDone").addEventListener("click", () => {
+      tasks = tasks.filter(task => !task.done);
+      saveTasks();
+      render();
+    });
+
+    render();
+    window.setInterval(render, 60_000);
+  </script>
+</body>
+</html>
